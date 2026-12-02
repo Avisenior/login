@@ -61,6 +61,14 @@
     input.name:focus { border-color:var(--or); }
     input.name::placeholder { color:var(--dim2); font-weight:400; }
     .btn[disabled] { opacity:.6; }
+    .namewrap { position:relative; }
+    .sugg { display:none; position:absolute; left:0; right:0; top:calc(100% + 6px); z-index:20; background:var(--card2);
+      border:1.5px solid var(--or); border-radius:16px; overflow:hidden; box-shadow:0 16px 40px rgba(0,0,0,.5); }
+    .sugg.on { display:block; }
+    .sugg button { display:block; width:100%; text-align:right; padding:14px 18px; font-size:20px; font-weight:500; color:var(--ink); }
+    .sugg button + button { border-top:1px solid var(--line); }
+    .sugg button:active, .sugg button.act { background:rgba(255,106,0,.18); }
+    .sugg b { color:var(--or); font-weight:700; }
     .msg { margin-top:12px; font-size:16px; color:var(--err); display:none; }
     .msg.on { display:block; }
 
@@ -130,7 +138,10 @@
       <h2><i>2</i>הפרטים שלכם להתחברות</h2>
       <form id="lookup" autocomplete="off" novalidate>
         <label class="fl" for="fullName">שם מלא (שם פרטי ושם משפחה)</label>
-        <input class="name" id="fullName" name="fullName" type="text" inputmode="text" enterkeyhint="search" placeholder="למשל: ישראל ישראלי" />
+        <div class="namewrap">
+          <input class="name" id="fullName" name="fullName" type="text" inputmode="text" enterkeyhint="search" placeholder="התחילו להקליד את השם…" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="sugg" aria-expanded="false" />
+          <div class="sugg" id="sugg" role="listbox"></div>
+        </div>
         <button class="btn" id="showBtn" type="submit">הצג פרטים</button>
       </form>
       <p class="msg" id="msg" role="alert"></p>
@@ -242,6 +253,7 @@
     const btn = document.getElementById("showBtn"), msg = document.getElementById("msg"), rows = document.getElementById("rows");
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
+      hideSugg && hideSugg();
       input.blur();
       msg.classList.remove("on"); rows.classList.remove("on"); rows.innerHTML = "";
       const norm = normalize(input.value);
@@ -258,6 +270,33 @@
       rows.classList.add("on");
       rows.scrollIntoView({ behavior: "smooth", block: "start" });
     });
+
+    // ---------- type-ahead: suggest names while typing ----------
+    const sugg = document.getElementById("sugg");
+    const NAMES = ((window.CS_DATA && window.CS_DATA.n) || []).map((n) => ({ n, k: normalize(n), w: normalize(n).split(" ") }));
+    let act = -1;
+    function matches(q) {
+      const qw = normalize(q).split(" ").filter(Boolean);
+      if (!qw.length || qw.join("").length < 2) return [];
+      return NAMES.filter((x) => qw.every((p) => x.w.some((w) => w.startsWith(p)))).slice(0, 6);
+    }
+    function hideSugg() { sugg.classList.remove("on"); sugg.innerHTML = ""; act = -1; input.setAttribute("aria-expanded", "false"); }
+    function pick(name) { input.value = name; hideSugg(); form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event("submit", { cancelable: true })); }
+    input.addEventListener("input", () => {
+      msg.classList.remove("on");
+      const m = matches(input.value);
+      if (!m.length) return hideSugg();
+      sugg.innerHTML = m.map((x, i) => `<button type="button" role="option" data-i="${i}">${esc(x.n)}</button>`).join("");
+      sugg.querySelectorAll("button").forEach((b, i) => b.addEventListener("pointerdown", (e) => { e.preventDefault(); pick(m[i].n); }));
+      sugg.classList.add("on"); act = -1; input.setAttribute("aria-expanded", "true");
+    });
+    input.addEventListener("keydown", (e) => {
+      const bs = [...sugg.querySelectorAll("button")]; if (!bs.length) return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); act = (act + (e.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length; bs.forEach((b, i) => b.classList.toggle("act", i === act)); }
+      else if (e.key === "Enter" && act >= 0) { e.preventDefault(); pick(bs[act].textContent); }
+      else if (e.key === "Escape") hideSugg();
+    });
+    input.addEventListener("blur", () => setTimeout(hideSugg, 150));
 
     // ---------- copy buttons ----------
     const toast = document.getElementById("toast"); let tt;
